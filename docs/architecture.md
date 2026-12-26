@@ -1,21 +1,77 @@
-# Architecture worksheet
+# معماری MiniOrder
 
-## Session 1: what is this application?
-- What is an order?
-- What does the catalog provide?
-- What happens if a product does not exist?
+## جلسه اول | رفتار برنامه
 
-## Session 2: DDD (fill in with your team)
-| Candidate bounded context | Responsibility | Important terms |
+سفارش درخواست خرید یک نوع کالا با تعداد معین است. فهرست کالاها از طریق `GET /products` شناسه، نام، قیمت و موجودی را برمی‌گرداند. برای مشاهده یک کالا از `GET /products/{product_id}` استفاده می‌کنیم.
+
+| نمونه درخواست به `POST /orders` | پاسخ مشاهده‌شده در اجرای محلی |
+|---|---|
+| دو دفتر با شناسه ۱ | موفقیت با کد 201 و مبلغ ۱۰۰٬۰۰۰ |
+| یک کالا با شناسه ۹۹ | خطای 404 و پیام `Product not found` |
+| شش کوله‌پشتی با شناسه ۳ | خطای 400 و پیام `Not enough stock` چون فقط پنج عدد موجود است |
+| صفر مداد با شناسه ۲ | خطای اعتبارسنجی 422 پیش از اجرای منطق سفارش |
+
+در موارد خطا سفارشی ثبت نمی‌شود. سفارش‌های موفق در `GET /orders` دیده می‌شوند و با راه‌اندازی دوباره برنامه از حافظه پاک می‌شوند.
+
+## جلسه دوم | طراحی دامنه
+
+| محدوده پیشنهادی | مسئولیت | واژه‌های کلیدی |
 |---|---|---|
-| Catalog | TODO | TODO |
-| Ordering | TODO | TODO |
-| Inventory | TODO | TODO |
+| Catalog | معرفی و جست‌وجوی کالا و اعلام قیمت واحد | Product, ID, Name, Price |
+| Ordering | محاسبه مبلغ، ثبت و نمایش سفارش | Order, Quantity, Total Price, Status |
+| Inventory | بررسی کفایت موجودی برای تعداد درخواستی | Stock, Available Quantity |
 
-**Important:** A bounded context is not automatically a separately deployed microservice. This starter is one running application.
+برنامه به‌صورت یکپارچه اجرا می‌شود. [تحلیل دامنه و نمودار وابستگی‌ها](ddd/README.md)
 
-## Session 3: domain model
-Draw Product, Order and OrderItem using diagrams.net or a simple sketch. Attach your diagram here or in `docs/`.
+## جلسه سوم | طرح پیشنهادی مدل دامنه
 
-## Later sessions
-Explain testing, CI and containerization choices after you learn them.
+```mermaid
+classDiagram
+    class Product {
+        int id
+        string name
+        int price
+        int stock
+    }
+    class Order {
+        int id
+        string status
+        int total_price
+    }
+    class OrderItem {
+        int product_id
+        int quantity
+        int unit_price
+    }
+    Order "1" *-- "1..*" OrderItem
+    OrderItem "0..*" --> "1" Product
+```
+
+در نسخه فعلی هر سفارش فقط یک نوع کالا دارد و `product_id` و `quantity` مستقیم داخل سفارش هستند. در طرح چندقلمی، هر ردیف سفارش قیمت واحد زمان خرید را نگه می‌دارد. مبلغ سفارش از جمع مبلغ ردیف‌ها به دست می‌آید. این مدل هنوز در کد پیاده‌سازی نشده است.
+
+## تحقیق جلسه اول و گزارش اجرا
+
+[مقایسه معماری یکپارچه و ریزخدمات با مثال MiniOrder](monolith-vs-microservices.md)
+
+نسخه مبنا با شناسه `f798d61` با Python 3.12 و Uvicorn روی پورت ۸۰۰۱ اجرا شد. فهرست کالاها شامل دفتر، مداد و کوله‌پشتی بود. پس از چهار درخواست جدول بالا، فقط سفارش موفق با شناسه ۱ و وضعیت `created` در فهرست سفارش‌ها قرار گرفت. با توقف برنامه داده‌های آزمایشی پاک شدند.
+
+برای تکرار آزمایش در ویندوز، در پوشه اصلی پروژه این دستورها را در PowerShell اجرا کنید.
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8001
+```
+
+[صفحه آزمایش محلی](http://127.0.0.1:8001/docs) را باز کنید. در مسیر `POST /orders` روی **Try it out** بزنید و درخواست زیر را اجرا کنید. سپس خروجی `GET /orders` را ببینید.
+
+```json
+{"product_id": 1, "quantity": 2}
+```
+
+## آزمون و استقرار
+
+هر شش آزمون محلی موفق بودند. پنج آزمون API وضعیت برنامه، فهرست کالاها، ثبت سفارش، تعداد نامعتبر و کمبود موجودی را بررسی می‌کنند. آزمون واحد، برابری تعداد درخواستی و موجودی را مجاز می‌داند. دو هشدار مربوط به سازگاری کتابخانه‌های آزمون با نسخه‌های آینده ثبت شد.
+
+طبق [تنظیمات CI](../.github/workflows/ci.yml)، با ارسال تغییر به main یا باز کردن درخواست ادغام به آن، ابتدا نحو کد و آزمون‌ها بررسی می‌شوند و سپس بسته کد تولید می‌شود. [Dockerfile](../Dockerfile) برنامه را با Python 3.12 اجرا می‌کند و [Compose](../docker-compose.yaml) پورت ۸۰۰۰ میزبان را به ۸۰۰۰ کانتینر وصل می‌کند. آزمایش بالا با اجرای مستقیم پایتون انجام شد.
